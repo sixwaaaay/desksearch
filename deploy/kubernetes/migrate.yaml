@@ -17,6 +17,20 @@ spec:
         runAsNonRoot: true
         runAsUser: 10001
         seccompProfile: { type: RuntimeDefault }
+      # Keep the Pod alive while CNI/network-policy membership converges.
+      initContainers:
+        - name: wait-for-database
+          image: postgres:18-alpine
+          command: [sh, -c]
+          args:
+            - "for attempt in $(seq 1 30); do pg_isready -h postgres -U desksearch -d desksearch && exit 0; sleep 2; done; exit 1"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { cpu: 100m, memory: 32Mi }
       containers:
         - name: migrate
           image: ghcr.io/sixwaaaay/desksearch:1.0.0

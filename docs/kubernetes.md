@@ -19,6 +19,8 @@ Windows 首次安装可使用 `scripts/deploy-oracle.ps1 -Image <RELEASE_DIGEST_
 6. 使用同一镜像运行一次 `bootstrap-admin` Job，额外注入临时 `ADMIN_EMAIL` / `ADMIN_PASSWORD` Secret。成功后删除临时 Secret；初始化不会覆盖已有账号。
 7. 应用 `app.yaml`，等待 Deployment 就绪，验证 `/readyz`、登录和搜索，再投入使用。
 
+迁移、初始化、清理和应用 Pod 都有有界数据库就绪 initContainer，等待 CNI / NetworkPolicy 成员同步；不能移除隔离策略绕过首次连接拒绝。
+
 配置和 Secret 改变后要显式滚动重启。升级前备份数据库，先迁移后更新镜像。
 回滚只回滚兼容的应用版本，禁止盲目回退数据库结构。
 
