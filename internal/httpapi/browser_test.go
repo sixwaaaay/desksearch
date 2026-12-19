@@ -15,9 +15,11 @@ func TestBrowser(t *testing.T) {
 		t.Skip("set BROWSER_TEST=1 to run Playwright")
 	}
 	s, _, _, _ := setup(t)
-	server := httptest.NewServer(s.Handler())
+	server := httptest.NewUnstartedServer(nil)
+	s.Config.PublicURL = "http://" + server.Listener.Addr().String()
+	server.Config.Handler = s.Handler()
+	server.Start()
 	defer server.Close()
-	s.Config.PublicURL = server.URL
 	// Use a fixed command without a shell; npm's CLI JS runs cross-platform.
 	cli, e := filepath.Abs("../../web/node_modules/@playwright/test/cli.js")
 	if e != nil {

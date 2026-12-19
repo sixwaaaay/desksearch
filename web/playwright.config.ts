@@ -4,7 +4,9 @@ export default defineConfig({
   testDir: "e2e",
   workers: 1,
   retries: 0,
-  timeout: 90000,
+  timeout: 120000,
+  // Race-instrumented bcrypt is intentionally much slower than production.
+  expect: { timeout: 20000 },
   reporter: "line",
   use: {
     baseURL: process.env.E2E_BASE_URL,
