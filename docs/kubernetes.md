@@ -3,6 +3,10 @@
 默认是私有 ClusterIP，不创建公网 Ingress、LoadBalancer 或 NodePort。
 通过 SSH 加密隧道访问本地回环地址；公网发布必须先确定域名和 TLS。
 
+Windows 首次安装可使用 `scripts/deploy-oracle.ps1 -Image <RELEASE_DIGEST_REFERENCE>`。
+该辅助脚本从环境读取上游凭据，管理员及数据库随机密码仅保存于被 Git 忽略的 `.testdata/*.clixml`，使用当前 Windows 用户 DPAPI 加密。
+它是首版初始化脚本，不是密码轮换工具。后续升级按下列顺序操作，不要重新初始化已有数据库。
+
 ## 发布顺序
 
 1. 验证 GitHub Release 的 `SHA256SUMS`，读取 `image-digest.txt`。把清单中的 `ghcr.io/sixwaaaay/desksearch:1.0.0` 替换为该不可变引用。

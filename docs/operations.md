@@ -5,7 +5,7 @@
 | DATABASE_URL | 无，必填 | PostgreSQL URL，生产验证 TLS 证书 |
 | HTTP_ADDR | :8080 | 端口绑定 |
 | PUBLIC_URL | http://localhost:8080 | 浏览器实际访问的 origin，不含子路径、查询参数 |
-| COOKIE_SECURE | true | 本地 HTTP 可 false，HTTPS 必须 true |
+| COOKIE_SECURE | 随 PUBLIC_URL 协议 | 本地 HTTP 为 false，HTTPS 强制 true；冲突时拒绝启动 |
 | TAVILY_BASE_URL | https://tavily.ivanli.cc/api/tavily | 固定可信上游，不能带凭据和查询参数 |
 | TAVILY_API_KEY | 空 | 通过密钥管理器注入，空时 readyz 为 503 |
 | UPSTREAM_TIMEOUT | 30s | 1s–2m；Alpha 整个批量操作共享此预算 |
