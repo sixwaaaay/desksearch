@@ -53,6 +53,24 @@ $credential.GetNetworkCredential().Password
 
 ## 公网与运维
 
+### Cloudflare Tunnel（集群内 cloudflared）
+
+Tunnel 的 HTTP 回源地址使用 `http://desksearch.desksearch.svc.cluster.local:8080`。
+如果 cloudflared 在 `default` 命名空间且 Pod 标签为 `pod=cloudflared`，可应用：
+
+```sh
+kubectl apply -f deploy/kubernetes/cloudflare-tunnel.yaml
+```
+
+该策略同时匹配源命名空间和源 Pod 标签，只放行到应用 server Pod 的 TCP 8080，不开放数据库。
+其他 cloudflared 部署方式请先核实实际标签，再精确调整两个选择器；不要放行整个集群。
+
+同时将 ConfigMap 的 `PUBLIC_URL` 改为实际 `https://` 公网 origin，`COOKIE_SECURE` 改为 `"true"`，然后滚动重启 Deployment。
+从公网验证 `/readyz`、网页登录、Cookie 持续有效、跨站写请求返回 403、退出后返回 401；探针和集群内 HTTP 回源不需要客户端 Cookie。
+`base.yaml` 仍是私有部署默认值，再次应用时务必保留生产环境覆盖配置，避免把公网 origin 重置为 localhost。
+
+### 运维注意
+
 - 公网使用自己的域名和可信 TLS 证书，设置 `PUBLIC_URL=https://search.example.com`、`COOKIE_SECURE=true`，在网络策略中只允许选定 Ingress Controller 访问应用。不要放宽 Origin 为通配符。
 - 数据库仅允许同命名空间的应用 / 管理 Job 访问。应用无 ServiceAccount Token、非 root、只读根目录、丢弃所有 capabilities。
 - 建议启用 Kubernetes Secrets 静态加密、限制 RBAC，并由外部秘密管理器注入凭据。Base64 编码不是加密。

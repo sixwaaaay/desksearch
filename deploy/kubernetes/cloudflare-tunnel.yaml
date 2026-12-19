@@ -1,0 +1,24 @@
+# Optional: for cloudflared Pods in namespace default with label pod=cloudflared.
+# Both selectors must match; this does not grant namespace-wide access.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-cloudflare-tunnel
+  namespace: desksearch
+spec:
+  podSelector:
+    matchLabels:
+      app: desksearch
+      component: server
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: default
+          podSelector:
+            matchLabels:
+              pod: cloudflared
+      ports:
+        - protocol: TCP
+          port: 8080
