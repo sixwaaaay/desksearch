@@ -1,0 +1,121 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: desksearch
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: desksearch
+  namespace: desksearch
+data:
+  HTTP_ADDR: ":8080"
+  PUBLIC_URL: "http://localhost:18080"
+  COOKIE_SECURE: "false"
+  TAVILY_BASE_URL: "https://tavily.ivanli.cc/api/tavily"
+  UPSTREAM_TIMEOUT: "30s"
+  SESSION_TTL: "12h"
+  DB_MAX_CONNS: "10"
+  LOG_RETENTION_DAYS: "30"
+  LOG_LEVEL: info
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: desksearch
+spec:
+  clusterIP: None
+  selector: { app: desksearch-postgres }
+  ports: [{ port: 5432, targetPort: 5432 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: desksearch
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: { app: desksearch-postgres }
+  template:
+    metadata:
+      labels: { app: desksearch-postgres }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: postgres
+          image: postgres:18-alpine
+          env:
+            - { name: POSTGRES_DB, value: desksearch }
+            - { name: POSTGRES_USER, value: desksearch }
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  { name: desksearch-postgres, key: POSTGRES_PASSWORD }
+          ports: [{ containerPort: 5432 }]
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe:
+            exec: { command: [pg_isready, -U, desksearch, -d, desksearch] }
+            periodSeconds: 5
+          livenessProbe:
+            exec: { command: [pg_isready, -U, desksearch, -d, desksearch] }
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql }
+            - { name: socket, mountPath: /var/run/postgresql }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: socket, emptyDir: { sizeLimit: 16Mi } }
+        - { name: tmp, emptyDir: { sizeLimit: 32Mi } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: { storage: 10Gi }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: database-isolation
+  namespace: desksearch
+spec:
+  podSelector:
+    matchLabels: { app: desksearch-postgres }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: desksearch }
+      ports: [{ protocol: TCP, port: 5432 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: private-app
+  namespace: desksearch
+spec:
+  podSelector:
+    matchLabels: { app: desksearch }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+      ports: [{ protocol: TCP, port: 8080 }]

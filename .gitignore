@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+bin/
+.tools/
+.testdata/
+web/node_modules/
+web/dist/
+*.log
+coverage.out
+*.exe
+web/test-results/
+web/playwright-report/
+*.pem
+*.key
+*.kubeconfig
+credentials*.json

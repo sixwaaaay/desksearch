@@ -1,0 +1,77 @@
+x-app: &app
+  build: .
+  image: desksearch:local
+  environment: &environment
+    HTTP_ADDR: :8080
+    PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
+    DATABASE_URL: postgres://desksearch:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/desksearch?sslmode=disable
+    TAVILY_BASE_URL: ${TAVILY_BASE_URL:-https://tavily.ivanli.cc/api/tavily}
+    TAVILY_API_KEY: ${TAVILY_API_KEY:?set TAVILY_API_KEY}
+    COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    UPSTREAM_TIMEOUT: ${UPSTREAM_TIMEOUT:-30s}
+    SESSION_TTL: ${SESSION_TTL:-12h}
+    LOG_LEVEL: ${LOG_LEVEL:-info}
+    LOG_RETENTION_DAYS: ${LOG_RETENTION_DAYS:-30}
+  read_only: true
+  tmpfs:
+    - /tmp:size=16m,mode=1777
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: desksearch
+      POSTGRES_DB: desksearch
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U desksearch -d desksearch"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    <<: *app
+    command: [migrate]
+    depends_on:
+      postgres: { condition: service_healthy }
+    restart: "no"
+
+  app:
+    <<: *app
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test: [CMD, desksearch, healthcheck]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    stop_grace_period: 20s
+    restart: unless-stopped
+
+  admin:
+    <<: *app
+    profiles: [tools]
+    command: [bootstrap-admin]
+    environment:
+      <<: *environment
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-admin@example.com}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  cleanup:
+    <<: *app
+    profiles: [tools]
+    command: [cleanup]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+volumes:
+  postgres_data:

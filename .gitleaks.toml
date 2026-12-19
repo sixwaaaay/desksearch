@@ -1,0 +1,8 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "tavily-proxy-token"
+description = "Tavily proxy bearer token"
+regex = '''\bth-[A-Za-z0-9_-]{20,}'''
+keywords = ["th-"]

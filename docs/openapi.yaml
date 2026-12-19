@@ -1,0 +1,348 @@
+openapi: 3.0.3
+info:
+  title: DeskSearch Independent Search API
+  version: 1.0.0
+  description: Search-only gateway. No model, chat-completion or Responses API.
+servers:
+  - url: http://localhost:8080
+security:
+  - bearerAuth: []
+paths:
+  /v1/search:
+    post:
+      operationId: search
+      summary: Provider-independent search (at most 20 results with Tavily)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SearchRequest" }
+      responses:
+        "200":
+          description: Search results
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [query, results]
+                properties:
+                  query: { type: string }
+                  results:
+                    type: array
+                    items: { $ref: "#/components/schemas/Result" }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/fetch:
+    post:
+      operationId: fetch
+      summary: Extract Markdown from a public page
+      requestBody: { $ref: "#/components/requestBodies/Fetch" }
+      responses:
+        "200":
+          description: Extracted page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Page" }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/tools/search:
+    post:
+      operationId: deepseekSearch
+      summary: DeepSeek Search-compatible result structure
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              allOf:
+                - { $ref: "#/components/schemas/SearchRequest" }
+                - type: object
+                  properties:
+                    ori_question:
+                      {
+                        type: string,
+                        nullable: true,
+                        description: Accepted hint; not used by Tavily,
+                      }
+                    localization:
+                      {
+                        type: string,
+                        description: Accepted hint; not used by Tavily,
+                      }
+      responses:
+        "200":
+          description: DeepSeek-shaped results; ranking quality is provided by Tavily
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                      required:
+                        [
+                          title,
+                          url,
+                          snippet,
+                          summary,
+                          content,
+                          rerank_score,
+                          site_name,
+                          site_icon,
+                          date,
+                          authority,
+                        ]
+                      properties:
+                        title: { type: string }
+                        url: { type: string, format: uri }
+                        snippet: { type: string }
+                        summary: { type: string }
+                        content: { type: string }
+                        rerank_score: { type: number, minimum: 0, maximum: 3 }
+                        site_name: { type: string, nullable: true }
+                        site_icon: { type: string, nullable: true }
+                        date:
+                          { type: string, nullable: true, format: date-time }
+                        authority: { type: integer, enum: [-1] }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/tools/fetch:
+    post:
+      operationId: deepseekFetch
+      summary: DeepSeek Fetch-compatible extraction
+      requestBody: { $ref: "#/components/requestBodies/Fetch" }
+      responses:
+        "200":
+          description: Extracted page
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Page" }
+        default: { $ref: "#/components/responses/Error" }
+  /kimi/search:
+    post:
+      operationId: kimiSearch
+      summary: Kimi SearchWeb native override
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text_query]
+              properties:
+                text_query: { type: string, minLength: 1, maxLength: 10000 }
+                limit: { type: integer, default: 5, minimum: 1, maximum: 20 }
+                enable_page_crawling: { type: boolean, default: false }
+                timeout_seconds:
+                  {
+                    type: integer,
+                    description: Accepted hint; server timeout takes precedence,
+                  }
+      responses:
+        "200":
+          description: Kimi search results
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [search_results]
+                properties:
+                  search_results:
+                    type: array
+                    items:
+                      allOf:
+                        - { $ref: "#/components/schemas/Result" }
+                        - type: object
+                          properties:
+                            icon: { type: string }
+                            mime: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+  /kimi/fetch:
+    post:
+      operationId: kimiFetch
+      summary: Kimi FetchURL override (plain Markdown response)
+      requestBody: { $ref: "#/components/requestBodies/Fetch" }
+      responses:
+        "200":
+          description: Plain Markdown, not JSON
+          content:
+            text/markdown:
+              schema: { type: string }
+        default: { $ref: "#/components/responses/Error" }
+  /v1/alpha/search:
+    post:
+      operationId: alphaSearch
+      summary: Standalone Alpha SearchCommands adapter
+      description: 1-4 search/open/find operations per request. Other nonempty tools are rejected. No model invocation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [commands]
+              properties:
+                commands:
+                  type: object
+                  properties:
+                    response_length:
+                      { type: string, enum: [short, medium, long] }
+                    search_query:
+                      type: array
+                      maxItems: 4
+                      items:
+                        type: object
+                        required: [q]
+                        properties:
+                          q: { type: string, minLength: 1, maxLength: 10000 }
+                          recency: { type: integer, minimum: 1 }
+                          domains:
+                            {
+                              type: array,
+                              maxItems: 20,
+                              items: { type: string },
+                            }
+                    open:
+                      type: array
+                      maxItems: 4
+                      items:
+                        type: object
+                        required: [ref_id]
+                        properties:
+                          ref_id:
+                            {
+                              type: string,
+                              description: Public URL or user-scoped dsref_ identifier,
+                            }
+                          lineno: { type: integer, minimum: 0 }
+                    find:
+                      type: array
+                      maxItems: 4
+                      items:
+                        type: object
+                        required: [ref_id, pattern]
+                        properties:
+                          ref_id: { type: string }
+                          pattern:
+                            { type: string, minLength: 1, maxLength: 1000 }
+                settings:
+                  type: object
+                  properties:
+                    filters:
+                      type: object
+                      properties:
+                        allowed_domains:
+                          { type: array, maxItems: 20, items: { type: string } }
+                        blocked_domains:
+                          { type: array, maxItems: 20, items: { type: string } }
+                    external_web_access:
+                      description: Only true or live is supported
+                      oneOf:
+                        - { type: boolean, enum: [true] }
+                        - { type: string, enum: [live] }
+      responses:
+        "200":
+          description: Readable output and gateway-specific opaque result DTOs
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [output, results, encrypted_output]
+                properties:
+                  output: { type: string }
+                  encrypted_output: { type: string, nullable: true }
+                  results:
+                    {
+                      type: array,
+                      items: { type: object, additionalProperties: true },
+                    }
+        default: { $ref: "#/components/responses/Error" }
+  /healthz:
+    get:
+      operationId: liveness
+      security: []
+      responses:
+        "200": { description: Process is alive }
+  /readyz:
+    get:
+      operationId: readiness
+      security: []
+      responses:
+        "200":
+          {
+            description: Database reachable and upstream credentials configured,
+          }
+        "503": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: ds_ API key }
+  requestBodies:
+    Fetch:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [url]
+            properties:
+              url: { type: string, format: uri, maxLength: 8192 }
+  responses:
+    Error:
+      description: Structured error (400, 401, 402, 403, 404, 413, 415, 429, 500, 502, 503, 504)
+      headers:
+        X-Request-ID:
+          {
+            schema: { type: string },
+            description: Request correlation identifier,
+          }
+        Retry-After:
+          {
+            schema: { type: string },
+            description: Seconds until rate window resets; only on 429,
+          }
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error:
+                type: object
+                required: [message, type, param, code]
+                properties:
+                  message: { type: string }
+                  type: { type: string }
+                  param: { type: string, nullable: true }
+                  code: { type: string }
+  schemas:
+    SearchRequest:
+      type: object
+      required: [query]
+      properties:
+        query: { type: string, minLength: 1, maxLength: 10000 }
+        count: { type: integer, minimum: 1, maximum: 50, default: 10 }
+        need_content: { type: boolean, default: false }
+        search_depth: { type: string, enum: [basic, advanced], default: basic }
+        topic:
+          { type: string, enum: [general, news, finance], default: general }
+        time_range: { type: string, enum: [day, week, month, year] }
+        include_domains: { type: array, maxItems: 20, items: { type: string } }
+        exclude_domains: { type: array, maxItems: 20, items: { type: string } }
+    Result:
+      type: object
+      properties:
+        title: { type: string }
+        url: { type: string, format: uri }
+        snippet: { type: string }
+        summary: { type: string }
+        content: { type: string }
+        score: { type: number, minimum: 0, maximum: 1 }
+        site_name: { type: string }
+        date: { type: string }
+    Page:
+      type: object
+      required: [url, title, content]
+      properties:
+        url: { type: string, format: uri }
+        title: { type: string }
+        content: { type: string, description: Markdown source }
