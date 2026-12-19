@@ -59,6 +59,8 @@ jobs:
           platforms: linux/amd64,linux/arm64
           push: true
           no-cache: true
+          # Public offline distribution also avoids registry credentials on clusters.
+          outputs: type=oci,dest=${{ runner.temp }}/desksearch-container.oci.tar
           tags: ghcr.io/${{ github.repository }}:${{ github.ref_name }},ghcr.io/${{ github.repository }}:${{ steps.version.outputs.number }}
           provenance: mode=max
           sbom: true
@@ -68,6 +70,7 @@ jobs:
           TAG: ${{ github.ref_name }}
           IMAGE_DIGEST: ${{ steps.image.outputs.digest }}
         run: |
+          cp "$RUNNER_TEMP/desksearch-container.oci.tar" dist/
           printf 'ghcr.io/%s@%s\n' "$GITHUB_REPOSITORY" "$IMAGE_DIGEST" > dist/image-digest.txt
           (cd dist && sha256sum desksearch-* image-digest.txt > SHA256SUMS)
           gh release create "$TAG" dist/* --verify-tag --title "DeskSearch $TAG" --notes-file docs/release-notes/v1.0.0.md
