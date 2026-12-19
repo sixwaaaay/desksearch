@@ -31,3 +31,13 @@ Actions 不使用任何远程缓存。CI 使用确定性供应商替身，不注
 真实 Tavily 测试为显式 opt-in：设置 `LIVE_TAVILY_API_KEY`，需要实际额度。协议测试不是对所有第三方客户端版本的保证；Alpha 范围见 [协议边界](protocols.md)。
 
 生产部署仍需关注：域名 / TLS、异地备份、告警和 Kubernetes Secret 静态加密。单节点卷和两个应用副本不构成集群级高可用。
+
+## 首版发布与集群验收
+
+- GitHub Release `v1.0.0` 的完整验证、Linux race、Chromium E2E、镜像构建和跨平台程序发布通过。Actions cache API 查询为 0。
+- ARM64 集群运行发布镜像摘要 `sha256:cd6bc1b9645c3415b4f7d3536ff472c47f8520deafa6b52ef235c305890313f8`；两个应用副本、独立 PostgreSQL PVC、迁移、初始化和清理任务均通过。
+- 部署首次发现 CNI / NetworkPolicy 同步时序导致短生命周期 Job 首次连接被拒绝，已在部署修订中加入有界 initContainer 就绪等待，不移除网络隔离。
+- 仅创建 ClusterIP，通过回环 port-forward 和 SSH 加密隧道访问。真实浏览器登录、Cookie 保持、刷新均通过。临时初始化 Secret 及完成的初始化 Job 已删除。
+- 检查应用日志未发现实际上游 Token 或管理员密码；真实运行凭据未进入 GitHub、镜像构建参数或发布产物。
+- 上游稳定性限制：集群实时验收出现 `502 upstream_error`，从同一服务器绕过网关直连供应商也复现 HTTP `522`。有成功实时请求，但不能将所有实时调用或供应商可用性标记为稳定通过。
+- `scripts/verify-deployment.mjs` 显式记录有界验收重试（会消费额度），并在仍有失败时整体返回非零。生产网关本身不自动重试。

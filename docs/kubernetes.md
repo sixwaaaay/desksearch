@@ -41,6 +41,16 @@ ssh -N -L 18080:127.0.0.1:18080 ubuntu@oracle
 打开 <http://localhost:18080>。浏览器与 SSH 客户端在同一台机器，跨主机部分由 SSH 加密。
 不要把 port-forward 绑定到 `0.0.0.0`。
 
+Windows 初始化脚本保存的管理员密码可在当前用户 PowerShell 中读取：
+
+```powershell
+$credential = Import-Clixml .testdata/production-admin.clixml
+$credential.UserName
+$credential.GetNetworkCredential().Password
+```
+
+请勿将读取结果贴到 issue、工作流日志或公开终端截图。首次登录后在控制台修改密码；此后本地初始化凭据文件中的旧密码不再有效。
+
 ## 公网与运维
 
 - 公网使用自己的域名和可信 TLS 证书，设置 `PUBLIC_URL=https://search.example.com`、`COOKIE_SECURE=true`，在网络策略中只允许选定 Ingress Controller 访问应用。不要放宽 Origin 为通配符。

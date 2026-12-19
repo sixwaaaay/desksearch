@@ -2,6 +2,7 @@
 .env.*
 !.env.example
 bin/
+/dist/
 .tools/
 .testdata/
 web/node_modules/
