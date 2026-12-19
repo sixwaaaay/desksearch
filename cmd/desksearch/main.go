@@ -93,7 +93,12 @@ func run() error {
 	if e = db.CheckSchema(ctx); e != nil {
 		return e
 	}
-	app := &httpapi.Server{DB: db, Provider: search.NewTavily(c.TavilyBaseURL, c.TavilyAPIKey, c.UpstreamTimeout), Config: c, Logger: logger}
+	provider := search.NewTavilyWithOptions(c.TavilyBaseURL, c.TavilyAPIKey, search.TavilyOptions{
+		Timeout: c.UpstreamTimeout, AttemptTimeout: c.UpstreamAttemptTimeout,
+		MaxAttempts: c.UpstreamMaxAttempts, RetryBaseDelay: c.UpstreamRetryBaseDelay, Logger: logger,
+		ProxyURL: c.UpstreamProxyURL,
+	})
+	app := &httpapi.Server{DB: db, Provider: provider, Config: c, Logger: logger}
 	srv := &http.Server{Addr: c.Addr, Handler: app.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: c.UpstreamTimeout + 10*time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10}
 	done := make(chan error, 1)
 	go func() { logger.Info("listening", "address", c.Addr); done <- srv.ListenAndServe() }()

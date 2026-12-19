@@ -73,4 +73,4 @@ jobs:
           cp "$RUNNER_TEMP/desksearch-container.oci.tar" dist/
           printf 'ghcr.io/%s@%s\n' "$GITHUB_REPOSITORY" "$IMAGE_DIGEST" > dist/image-digest.txt
           (cd dist && sha256sum desksearch-* image-digest.txt > SHA256SUMS)
-          gh release create "$TAG" dist/* --verify-tag --title "DeskSearch $TAG" --notes-file docs/release-notes/v1.0.0.md
+          gh release create "$TAG" dist/* --verify-tag --title "DeskSearch $TAG" --notes-file "docs/release-notes/$TAG.md"

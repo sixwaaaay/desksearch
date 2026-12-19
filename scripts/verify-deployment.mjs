@@ -19,22 +19,11 @@ const errors = [];
 const upstreamFailures = [];
 page.on("pageerror", (error) => errors.push(error.message));
 let keyId;
-const pause = () => new Promise((resolve) => setTimeout(resolve, 8000));
-// Explicit acceptance-run retries only; the production gateway never retries.
-// Print every retry, since accepted requests may consume supplier credits.
+const pause = () => new Promise((resolve) => setTimeout(resolve, 1000));
+// Exactly one client call per check. Only the server may retry within its budget.
 async function livePost(path, options) {
-  for (let attempt = 1; ; attempt++) {
-    await pause();
-    const response = await context.request.post(path, {
-      ...options,
-      timeout: 45000,
-    });
-    if (![502, 503, 504].includes(response.status()) || attempt === 3)
-      return response;
-    console.log(
-      `UPSTREAM FAILURE ${path}: HTTP ${response.status()}; explicit acceptance retry ${attempt}/2 (may consume quota)`,
-    );
-  }
+  await pause();
+  return context.request.post(path, { ...options, timeout: 45000 });
 }
 try {
   assert.equal((await context.request.get("/readyz")).status(), 200);
@@ -52,29 +41,19 @@ try {
   await page
     .getByLabel("搜索内容")
     .fill("Go programming language official documentation");
-  let browserSearchOK = false;
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    await pause();
-    const waiting = page.waitForResponse((r) =>
-      r.url().endsWith("/api/playground/search"),
-    );
-    await page.getByRole("button", { name: "执行搜索" }).click();
-    const response = await waiting;
-    if (response.ok()) {
-      await page.locator(".results article").first().waitFor();
-      browserSearchOK = true;
-      console.log("PASS deployed browser live search");
-      break;
-    }
-    assert(
-      [502, 503, 504].includes(response.status()),
-      "unexpected browser search failure",
-    );
-    console.log(
-      `UPSTREAM FAILURE browser search: HTTP ${response.status()}; acceptance attempt ${attempt}/3`,
-    );
+  const waiting = page.waitForResponse(
+    (r) => r.url().endsWith("/api/playground/search"),
+    { timeout: 45000 },
+  );
+  await page.getByRole("button", { name: "执行搜索" }).click();
+  const browserResponse = await waiting;
+  if (browserResponse.ok()) {
+    await page.locator(".results article").first().waitFor();
+    console.log("PASS deployed browser live search (single client call)");
+  } else {
+    upstreamFailures.push("browser search");
+    console.log(`FAIL browser search: HTTP ${browserResponse.status()}`);
   }
-  if (!browserSearchOK) upstreamFailures.push("browser search");
   const created = await context.request.post("/api/keys", {
     data: {
       name: "release-verification-temporary",
@@ -91,7 +70,7 @@ try {
   for (const [path, data] of [
     ["/v1/search", { query: "Go programming language", count: 1 }],
     ["/v1/tools/search", { query: "Go programming language", count: 1 }],
-    ["/kimi/search", { text_query: "Go programming language", limit: 1 }],
+    ["/kimi/search", { text_query: "Go programming language", search_mode: "links" }],
     ["/v1/tools/fetch", { url: "https://go.dev/doc/" }],
     ["/kimi/fetch", { url: "https://go.dev/doc/" }],
   ]) {

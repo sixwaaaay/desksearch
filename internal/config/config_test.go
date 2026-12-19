@@ -1,6 +1,10 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"time"
+)
 
 func TestCookieOriginConsistency(t *testing.T) {
 	t.Setenv("DATABASE_URL", "postgres://localhost/test")
@@ -22,6 +26,58 @@ func TestCookieOriginConsistency(t *testing.T) {
 				t.Fatalf("unexpected config result: %v", e)
 			}
 		})
+	}
+}
+
+func TestScopedUpstreamProxyConfig(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://localhost/test")
+	t.Setenv("PUBLIC_URL", "http://localhost:8080")
+	t.Setenv("COOKIE_SECURE", "false")
+	for _, value := range []string{"http://proxy.example:8080", "https://proxy.example", "socks5://proxy.example:2080", "socks5h://proxy.example:2080"} {
+		t.Setenv("UPSTREAM_PROXY_URL", value)
+		config, err := Load()
+		if err != nil || config.UpstreamProxyURL.String() != value {
+			t.Fatalf("supported proxy rejected: %v", err)
+		}
+	}
+	for _, value := range []string{"http://", "file:///tmp/proxy", "ftp://proxy.example", "http://proxy.example/path", "http://proxy.example?key=x", "http://proxy.example/#fragment", "http://private-sentinel:%zz@proxy.example"} {
+		t.Setenv("UPSTREAM_PROXY_URL", value)
+		_, err := Load()
+		if err == nil {
+			t.Fatal("invalid proxy accepted")
+		}
+		if strings.Contains(err.Error(), "private-sentinel") {
+			t.Fatal("proxy credential leaked to config error")
+		}
+	}
+}
+
+func TestUpstreamRetryConfig(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://localhost/test")
+	t.Setenv("PUBLIC_URL", "http://localhost:8080")
+	t.Setenv("COOKIE_SECURE", "false")
+	c, err := Load()
+	if err != nil || c.UpstreamMaxAttempts != 3 || c.UpstreamAttemptTimeout != 15*time.Second || c.UpstreamRetryBaseDelay != 250*time.Millisecond {
+		t.Fatalf("unexpected retry defaults: %v", err)
+	}
+	for _, tc := range []struct{ key, value string }{
+		{"UPSTREAM_MAX_ATTEMPTS", "0"}, {"UPSTREAM_MAX_ATTEMPTS", "6"},
+		{"UPSTREAM_MAX_ATTEMPTS", "no"}, {"UPSTREAM_ATTEMPT_TIMEOUT", "0s"},
+		{"UPSTREAM_ATTEMPT_TIMEOUT", "3m"}, {"UPSTREAM_RETRY_BASE_DELAY", "0ms"},
+		{"UPSTREAM_RETRY_BASE_DELAY", "3s"},
+	} {
+		t.Run(tc.key+tc.value, func(t *testing.T) {
+			t.Setenv(tc.key, tc.value)
+			if _, err := Load(); err == nil {
+				t.Fatal("invalid retry configuration accepted")
+			}
+		})
+	}
+	t.Setenv("UPSTREAM_MAX_ATTEMPTS", "1")
+	t.Setenv("UPSTREAM_TIMEOUT", "1s")
+	c, err = Load()
+	if err != nil || c.UpstreamMaxAttempts != 1 || c.UpstreamAttemptTimeout != time.Second {
+		t.Fatal("single-attempt mode or total timeout cap not respected")
 	}
 }
 

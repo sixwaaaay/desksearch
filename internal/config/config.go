@@ -14,6 +14,9 @@ type Config struct {
 	Addr, PublicURL, DatabaseURL, TavilyBaseURL, TavilyAPIKey string
 	DBMaxConns                                                int32
 	UpstreamTimeout, ShutdownTimeout, SessionTTL              time.Duration
+	UpstreamAttemptTimeout, UpstreamRetryBaseDelay            time.Duration
+	UpstreamMaxAttempts                                       int
+	UpstreamProxyURL                                          *url.URL
 	CookieSecure                                              bool
 	LogLevel                                                  slog.Level
 	RetentionDays                                             int
@@ -37,7 +40,29 @@ func Load() (Config, error) {
 		return c, fmt.Errorf("TAVILY_BASE_URL requires HTTPS except for loopback tests")
 	}
 	c.TavilyBaseURL = strings.TrimRight(c.TavilyBaseURL, "/")
+	if proxy := os.Getenv("UPSTREAM_PROXY_URL"); proxy != "" {
+		c.UpstreamProxyURL, e = url.Parse(proxy)
+		if e != nil || c.UpstreamProxyURL.Hostname() == "" || c.UpstreamProxyURL.RawQuery != "" || c.UpstreamProxyURL.Fragment != "" || c.UpstreamProxyURL.Path != "" {
+			return c, fmt.Errorf("invalid UPSTREAM_PROXY_URL")
+		}
+		switch c.UpstreamProxyURL.Scheme {
+		case "http", "https", "socks5", "socks5h":
+		default:
+			return c, fmt.Errorf("UPSTREAM_PROXY_URL requires http, https, socks5 or socks5h")
+		}
+	}
 	if c.UpstreamTimeout, e = duration("UPSTREAM_TIMEOUT", "30s", time.Second, 2*time.Minute); e != nil {
+		return c, e
+	}
+	if c.UpstreamAttemptTimeout, e = duration("UPSTREAM_ATTEMPT_TIMEOUT", "15s", 100*time.Millisecond, 2*time.Minute); e != nil {
+		return c, e
+	}
+	// A shorter total timeout also caps the default per-attempt timeout.
+	c.UpstreamAttemptTimeout = min(c.UpstreamAttemptTimeout, c.UpstreamTimeout)
+	if c.UpstreamMaxAttempts, e = integer("UPSTREAM_MAX_ATTEMPTS", 3, 1, 5); e != nil {
+		return c, e
+	}
+	if c.UpstreamRetryBaseDelay, e = duration("UPSTREAM_RETRY_BASE_DELAY", "250ms", 10*time.Millisecond, 2*time.Second); e != nil {
 		return c, e
 	}
 	if c.ShutdownTimeout, e = duration("SHUTDOWN_TIMEOUT", "15s", time.Second, time.Minute); e != nil {

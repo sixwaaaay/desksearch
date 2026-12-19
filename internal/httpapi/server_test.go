@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -75,6 +76,37 @@ func TestCompatibilityContracts(t *testing.T) {
 				t.Fatal("missing request ID")
 			}
 		})
+	}
+}
+
+func TestKimiRetriesReserveQuotaOnce(t *testing.T) {
+	s, h, user, token := setup(t)
+	var attempts atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if attempts.Add(1) < 3 {
+			w.WriteHeader(522)
+			return
+		}
+		_, _ = w.Write([]byte(`{"results":[{"title":"Go","url":"https://go.dev/","content":"summary"}],"usage":{"credits":1}}`))
+	}))
+	defer upstream.Close()
+	s.Provider = search.NewTavilyWithOptions(upstream.URL, "test-upstream-key", search.TavilyOptions{
+		Timeout: time.Second, AttemptTimeout: time.Second, MaxAttempts: 3,
+		RetryBaseDelay: time.Millisecond, Logger: s.Logger,
+	})
+	w := call(h, "POST", "/kimi/search", `{"text_query":"go","search_mode":"links"}`, token, nil)
+	if w.Code != 200 || attempts.Load() != 3 || !strings.Contains(w.Body.String(), `"search_results"`) {
+		t.Fatalf("status=%d attempts=%d", w.Code, attempts.Load())
+	}
+	var used, rows, status int
+	if err := s.DB.Pool.QueryRow(context.Background(), "SELECT used_today FROM users WHERE id=$1", user.ID).Scan(&used); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DB.Pool.QueryRow(context.Background(), "SELECT count(*),max(status) FROM request_logs WHERE user_id=$1", user.ID).Scan(&rows, &status); err != nil {
+		t.Fatal(err)
+	}
+	if used != 1 || rows != 1 || status != 200 {
+		t.Fatalf("retries duplicated reservation: used=%d rows=%d status=%d", used, rows, status)
 	}
 }
 

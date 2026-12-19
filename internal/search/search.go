@@ -2,14 +2,8 @@
 package search
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
-	"io"
 	"math"
-	"net"
-	"net/http"
 	"net/netip"
 	"net/url"
 	"strings"
@@ -121,65 +115,6 @@ func ValidateURL(raw string) error {
 	return nil
 }
 
-type Tavily struct {
-	BaseURL, APIKey string
-	Client          *http.Client
-}
-
-func NewTavily(base, key string, timeout time.Duration) *Tavily {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.MaxIdleConns = 100
-	t.MaxIdleConnsPerHost = 20
-	t.ResponseHeaderTimeout = timeout
-	t.DialContext = (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext
-	return &Tavily{base, key, &http.Client{Transport: t, Timeout: timeout, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}}
-}
-func (t *Tavily) Configured() bool { return t.APIKey != "" }
-func (t *Tavily) call(ctx context.Context, path string, body any, out any) error {
-	if !t.Configured() {
-		return &Error{503, "upstream_not_configured", "search provider is not configured"}
-	}
-	b, e := json.Marshal(body)
-	if e != nil {
-		return e
-	}
-	req, e := http.NewRequestWithContext(ctx, http.MethodPost, t.BaseURL+path, bytes.NewReader(b))
-	if e != nil {
-		return errors.New("invalid upstream URL")
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Authorization", "Bearer "+t.APIKey)
-	req.Header.Set("User-Agent", "DeskSearch/1.0")
-	res, e := t.Client.Do(req)
-	if e != nil {
-		if errors.Is(e, context.DeadlineExceeded) {
-			return &Error{504, "upstream_timeout", "search provider timed out"}
-		}
-		return &Error{502, "upstream_unavailable", "search provider is unavailable"}
-	}
-	defer res.Body.Close()
-	if res.StatusCode != 200 {
-		status := 502
-		code := "upstream_error"
-		if res.StatusCode == 429 {
-			status = 503
-			code = "upstream_rate_limited"
-		}
-		if res.StatusCode == 408 || res.StatusCode == 504 {
-			status = 504
-			code = "upstream_timeout"
-		}
-		return &Error{status, code, "search provider request failed"}
-	}
-	data, e := io.ReadAll(io.LimitReader(res.Body, 10*1024*1024+1))
-	if e != nil || len(data) > 10*1024*1024 {
-		return &Error{502, "upstream_invalid_response", "search provider response exceeded limits"}
-	}
-	if e = json.Unmarshal(data, out); e != nil {
-		return &Error{502, "upstream_invalid_response", "search provider returned invalid JSON"}
-	}
-	return nil
-}
 func (t *Tavily) Search(ctx context.Context, r Request) (Response, error) {
 	var raw struct {
 		Results *[]struct {
